@@ -69,8 +69,8 @@ details summary{font-weight:700;cursor:pointer;font-size:13px}footer{font-size:1
 <datalist id="dishlist"></datalist>
 <label for="price">料理の値段（任意）</label>
 <div class="price-input"><input id="price" type="number" min="0" max="999999" step="1" inputmode="numeric" placeholder="例：980"><span class="yen">円</span></div>
-<label for="photo">料理の写真（任意・1枚）</label>
-<div class="photo-box"><input id="photo" type="file" accept="image/*" capture="environment"><p class="muted">カメラで撮影、または写真ライブラリから選択できます。写真は縮小して端末内に保存します。</p><img id="photoPreview" class="photo-preview" alt="選択した料理写真"><button type="button" class="secondary" id="clearPhoto">写真を取り消す</button></div>
+<label>料理の写真（任意・1枚）</label>
+<div class="photo-box"><div class="grid"><button type="button" class="secondary" id="takePhoto">📷 カメラで撮影</button><button type="button" class="secondary" id="choosePhoto">🖼 写真ライブラリから選択</button></div><input id="photoCamera" type="file" accept="image/*" capture="environment" hidden><input id="photoLibrary" type="file" accept="image/*" hidden><p class="muted">撮影または保存済みの写真を選べます。写真は縮小して端末内に保存します。</p><img id="photoPreview" class="photo-preview" alt="選択した料理写真"><button type="button" class="secondary" id="clearPhoto">写真を取り消す</button></div>
 <label>食べた感想（3段階）</label>
 <div class="ratings">
 <button class="rating" data-rating="3" type="button">😊 良かった<small>また食べたい</small></button>
@@ -136,10 +136,10 @@ $('save').addEventListener('click',async()=>{
  const dish=$('dish').value.trim();
  const price=$('price').value===''?null:Number($('price').value);if(price!==null&&(!Number.isFinite(price)||price<0||price>999999)){alert('値段は0〜999999円で入力してください');$('price').focus();return}
  const id=Date.now()+Math.random();
- const photoFile=$('photo').files[0];
+ const photoFile=selectedPhotoFile;
  try{if(photoFile){const photoBlob=await imageToBlob(photoFile);await putPhoto(id,photoBlob)}}catch(err){alert('写真を保存できませんでした。画像を変えて再度お試しください。');return}
  visits.push({id,date,shop,dish,price,prefecture,area,genre,rating:selectedRating,memo:$('memo').value.trim()});
- saveData();$('shop').value='';$('dish').value='';$('price').value='';$('photo').value='';$('photoPreview').style.display='none';$('photoPreview').src='';$('prefecture').value='';$('area').innerHTML='<option value="">先に都道府県を選択</option>';$('area').disabled=true;$('areaStatus').textContent='都道府県を選択すると、市区町村の候補が表示されます。';$('genre').value='';$('memo').value='';selectedRating=0;document.querySelectorAll('.rating').forEach(x=>x.classList.remove('selected'));alert('来店を記録しました！');
+ saveData();$('shop').value='';$('dish').value='';$('price').value='';$('photoCamera').value='';$('photoLibrary').value='';selectedPhotoFile=null;$('photoPreview').style.display='none';$('photoPreview').src='';$('prefecture').value='';$('area').innerHTML='<option value="">先に都道府県を選択</option>';$('area').disabled=true;$('areaStatus').textContent='都道府県を選択すると、市区町村の候補が表示されます。';$('genre').value='';$('memo').value='';selectedRating=0;document.querySelectorAll('.rating').forEach(x=>x.classList.remove('selected'));alert('来店を記録しました！');
 });
 function within12(v){const end=new Date();const start=new Date(end);start.setFullYear(start.getFullYear()-1);const d=new Date(v.date+'T12:00:00');return d>=start&&d<=end}
 function calc(){
@@ -179,8 +179,13 @@ async function renderPhotos(sorted){
  const months=Object.keys(monthMap).sort().reverse();
  $('albumlist').innerHTML=months.length?months.map(m=>`<h3 style="margin:14px 0 8px">${m.replace('-','年')}月</h3><div class="album-grid">${monthMap[m].map(({v,url})=>`<div class="album-card"><img src="${url}" alt="料理写真"><strong>${esc(v.dish||v.shop)}</strong><span>${esc(v.date)} · ${esc(v.shop)}${v.price!==undefined&&v.price!==null?' · '+Number(v.price).toLocaleString('ja-JP')+'円':''}</span></div>`).join('')}</div>`).join(''):'<div class="empty">写真付きのランチ記録はまだありません。</div>';
 }
-$('photo').addEventListener('change',async()=>{const f=$('photo').files[0];if(!f){$('photoPreview').style.display='none';return}try{const b=await imageToBlob(f);const url=URL.createObjectURL(b);$('photoPreview').src=url;$('photoPreview').style.display='block'}catch(e){alert('この写真は読み込めませんでした');$('photo').value=''}});
-$('clearPhoto').addEventListener('click',()=>{$('photo').value='';$('photoPreview').src='';$('photoPreview').style.display='none'});
+let selectedPhotoFile=null;
+$('takePhoto').addEventListener('click',()=>$('photoCamera').click());
+$('choosePhoto').addEventListener('click',()=>$('photoLibrary').click());
+async function previewSelectedPhoto(file,input){if(!file)return;selectedPhotoFile=file;try{const b=await imageToBlob(file);const url=URL.createObjectURL(b);$('photoPreview').src=url;$('photoPreview').style.display='block'}catch(e){alert('この写真は読み込めませんでした');input.value='';selectedPhotoFile=null}}
+$('photoCamera').addEventListener('change',e=>previewSelectedPhoto(e.target.files[0],e.target));
+$('photoLibrary').addEventListener('change',e=>previewSelectedPhoto(e.target.files[0],e.target));
+$('clearPhoto').addEventListener('click',()=>{$('photoCamera').value='';$('photoLibrary').value='';selectedPhotoFile=null;$('photoPreview').src='';$('photoPreview').style.display='none'});
 $('export').addEventListener('click',async()=>{const exportVisits=[];for(const v of visits){const photo=await getPhoto(v.id);exportVisits.push({...v,photoData:photo?await blobToDataURL(photo):null})}const blob=new Blob([JSON.stringify({version:2,visits:exportVisits},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='lunch-hakkutsu-backup.json';a.click();URL.revokeObjectURL(a.href)});
 $('importBtn').addEventListener('click',()=>$('importFile').click());
 $('importFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const obj=JSON.parse(await f.text());if(!Array.isArray(obj.visits))throw new Error();if(confirm('現在の記録をバックアップの内容で置き換えますか？')){for(const v of visits)await deletePhoto(v.id);visits=obj.visits.map(({photoData,...v})=>v);for(const v of obj.visits){if(v.photoData)await putPhoto(v.id,dataURLToBlob(v.photoData))}saveData();alert('読み込みました')}}catch{alert('バックアップファイルを読み込めませんでした')}e.target.value=''});
